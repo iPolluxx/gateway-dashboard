@@ -1,76 +1,62 @@
-# Omnichannel AI Gateway Dashboard
+# StudCast — AI Gateway Dashboard
 
-An enterprise-grade, high-performance real-time analytics dashboard designed for monitoring, governance, and auditing of multi-modal AI interactions. This system connects to an omnichannel telecommunications and text gateway that translates unstructured voice calls and SMS transcripts into deterministic, structured construction ledgers.
+An internal monitoring dashboard for the **StudCast / Lone Ranger Estimator** platform. Gives operators a clear view of every AI interaction the platform processes — SMS jobs, voice uploads, and web UI submissions — along with token spend, latency, and success/failure status across all contractor tenants.
 
-## The Pitch
+## What It Shows
 
-Deploying autonomous AI agents in production requires strict cost governance and real-time latency monitoring to prevent runaway API billing and degraded user experiences. To solve this, I architected a centralized, serverless AI Gateway using Google Cloud Run and Twilio, paired with a custom React/Vite dashboard that streams live telemetry via Server-Sent Events (SSE). This decoupled architecture dropped cloud database read costs to near-zero while providing stakeholders with instant, omnichannel visibility into token spend, processing latency, and global interaction logs.
+StudCast's backend logs every interaction (inbound SMS, audio upload, or typed job description) to a `Ai_Interactions` Firestore collection the moment it's processed. This dashboard reads that collection and surfaces:
 
-## System Architecture
+- **KPI cards** — total interaction count, average processing latency, cumulative LLM cost in USD
+- **Activity chart** — daily interaction volume over the last 7 days
+- **Global interaction log** — paginated table of every logged call/SMS/text: timestamp, caller ID, source channel, status, transcript, token count, and cost per interaction
 
-The application is built on a highly decoupled, event-driven architecture designed to minimize operating costs while providing real-time data synchronization.
+Data is loaded on demand. Open the dashboard, click **Refresh** whenever you want a fresh snapshot. No background polling, no persistent connections — each refresh is exactly 2 Firestore reads regardless of how many interactions are stored.
 
-```mermaid
-graph LR
-    subgraph Client [Frontend Workspace]
-        A[React 19 Dashboard]
-    end
-    subgraph Server [Backend Workspace]
-        B[Node.js / Express API]
-    end
-    subgraph Storage [Cloud Infrastructure]
-        C[(Firestore Database)]
-    end
+## Architecture
 
-    A -->|1. EventSource SSE Connection| B
-    B -->|2. Real-time Subscription| C
-    C -->|3. Snapshot Updates| B
-    B -->|4. Push Events| A
+```
+StudCast Backend (Cloud Run)
+  ├── POST /api/webhook          ← inbound SMS from Twilio
+  ├── POST /api/process          ← voice audio upload
+  └── POST /api/process-text     ← web UI text input
+          │
+          └── logInteraction() → Firestore: Ai_Interactions/{docId}
+
+Gateway Dashboard (local)
+  └── Refresh button
+        ├── GET /api/metrics      → KPI totals + 7-day activity
+        └── GET /api/interactions → last 50 interaction records
 ```
 
-### Key Architectural Highlights:
-* **Decoupled Topology:** Built as a standalone dashboard repository separate from the core telecom gateway backend, allowing for isolated deployments and independent scalability.
-* **Server-Sent Events (SSE):** Rather than using resource-intensive HTTP polling, the frontend establishes a long-lived, unidirectional connection to the backend (`GET /api/interactions/stream`) using the browser's native `EventSource` API.
-* **Zero-Polling Firestore Integration:** The backend attaches a single `onSnapshot` listener to the `Ai_Interactions` Firestore collection. As new multi-modal inputs are processed, updates are instantly pushed down the open SSE stream to the client.
-* **Leak-Free Connection Lifecycle:** When the dashboard tab is closed or unmounted, the connection terminates; the backend handles this disconnect event (`req.on('close')`) by invoking the Firestore unsubscribe function immediately, ensuring zero orphaned listeners and avoiding runaway database read fees.
+The dashboard talks directly to the StudCast Express backend on `localhost:8080`. It is a local-only tool — not deployed — so no auth is needed and no data is exposed publicly.
 
 ## Tech Stack
 
-* **Frontend Framework:** React 19 + Vite (instantly compiled, minimal local memory overhead)
-* **Language:** TypeScript (strict static typing and compile-time safety)
-* **Styling & UI:** Tailwind CSS + shadcn/ui (highly reusable, accessible design primitives)
-* **Data Visualization:** Recharts (responsive, hardware-accelerated SVG analytics)
-* **State & Query Management:** TanStack Query / React Query (cache governance and client state synchronization)
-* **Real-time Engine:** Native HTML5 Server-Sent Events (SSE)
-* **Backend Stack (Reference):** Node.js, Express, Google Cloud Firestore, Twilio Voice/SMS API, Gemini 1.5 Flash (via `@google/genai` SDK), Google Cloud Run
+- **React 19 + Vite + TypeScript**
+- **Tailwind CSS + shadcn/ui** — component primitives
+- **Recharts** — activity chart
+- **TanStack Query** — fetch lifecycle and loading states
 
 ## Quick Start
 
-Follow these steps to run the dashboard locally:
+Requires the StudCast backend running locally on port `8080`.
 
-### Prerequisites
-Make sure you have Node.js (v18+) and npm installed on your machine.
-
-### Installation
-1. Navigate to the `gateway-dashboard` directory:
-   ```bash
-   cd gateway-dashboard
-   ```
-2. Install the frontend dependencies:
-   ```bash
-   npm install
-   ```
-
-### Running Locally
-To launch the Vite development server locally on port `5174`:
 ```bash
-npm run dev -- --port 5174
+npm install
+npm run dev
 ```
-Once started, open your browser and navigate to **`http://localhost:5174`**.
 
-### Building for Production
-To compile the TypeScript project and generate the optimized production assets:
-```bash
-npm run build
-```
-The output will be written to the `dist/` directory, ready to be deployed to static hosting solutions (such as Firebase Hosting).
+Opens at **`http://localhost:5173`**.
+
+## Cost Model
+
+Each manual refresh hits two endpoints on the backend, each of which reads Firestore:
+
+| Endpoint | Firestore reads |
+|---|---|
+| `GET /api/metrics` | Full `Ai_Interactions` collection scan |
+| `GET /api/interactions` | 50 documents (limited query) |
+
+The free Firestore tier is 50,000 reads/day. At typical usage (opening the dashboard a few times a day and clicking Refresh a handful of times each session), you will not approach that limit.
+
+> **Note:** `/api/metrics` does a full collection scan on every call. If the `Ai_Interactions` collection grows very large (10K+ docs), consider migrating that endpoint to Firestore aggregation queries (`count()`, `sum()`) to cap it at 1 read per metric regardless of collection size.

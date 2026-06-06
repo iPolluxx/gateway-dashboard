@@ -9,17 +9,13 @@ const queryClient = new QueryClient();
 
 const fetchMetrics = async () => {
   const res = await fetch('http://localhost:8080/api/metrics');
-  if (!res.ok) {
-    throw new Error(`HTTP error! status: ${res.status}`);
-  }
+  if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
   return res.json();
 };
 
 const fetchInteractions = async () => {
   const res = await fetch('http://localhost:8080/api/interactions');
-  if (!res.ok) {
-    throw new Error(`HTTP error! status: ${res.status}`);
-  }
+  if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
   return res.json();
 };
 
@@ -70,58 +66,79 @@ const mapInteractionToCallRecord = (interaction: any): CallRecord => {
 };
 
 function Dashboard() {
-  const [interactions, setInteractions] = useState<CallRecord[]>([]);
+  const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
 
-  const { data: metrics, error: metricsError, isLoading: isMetricsLoading } = useQuery({
+  const {
+    data: metrics,
+    error: metricsError,
+    isLoading: isMetricsLoading,
+    refetch: refetchMetrics,
+  } = useQuery({
     queryKey: ['metrics'],
     queryFn: fetchMetrics,
-    refetchInterval: 5000,
+    refetchOnWindowFocus: false,
   });
 
-  const { data: initialInteractions, error: interactionsError, isLoading: isInteractionsLoading } = useQuery({
+  const {
+    data: initialInteractions,
+    error: interactionsError,
+    isLoading: isInteractionsLoading,
+    refetch: refetchInteractions,
+  } = useQuery({
     queryKey: ['interactions'],
     queryFn: fetchInteractions,
+    refetchOnWindowFocus: false,
   });
 
+  const interactions: CallRecord[] = initialInteractions
+    ? initialInteractions.map(mapInteractionToCallRecord)
+    : [];
+
   useEffect(() => {
-    if (initialInteractions) {
-      setInteractions(initialInteractions.map(mapInteractionToCallRecord));
+    if (!isMetricsLoading && !isInteractionsLoading && (metrics || initialInteractions)) {
+      setLastRefreshed(new Date());
     }
-  }, [initialInteractions]);
+  }, [metrics, initialInteractions, isMetricsLoading, isInteractionsLoading]);
 
-  useEffect(() => {
-    const eventSource = new EventSource('http://localhost:8080/api/interactions/stream');
-    
-    eventSource.onmessage = (event) => {
-      try {
-        const rawData = JSON.parse(event.data);
-        if (Array.isArray(rawData)) {
-          setInteractions(rawData.map(mapInteractionToCallRecord));
-        }
-      } catch (err) {
-        console.error('Error parsing SSE:', err);
-      }
-    };
-
-    eventSource.onerror = (err) => {
-      console.error('EventSource error:', err);
-    };
-
-    return () => {
-      eventSource.close();
-    };
-  }, []);
+  const handleRefresh = () => {
+    refetchMetrics();
+    refetchInteractions();
+  };
 
   const isLoading = isMetricsLoading || isInteractionsLoading;
   const hasError = !!(metricsError || interactionsError);
 
   return (
     <div className="flex-1 space-y-6 p-8 pt-6 max-w-7xl mx-auto w-full text-left bg-background text-foreground">
-      <div className="space-y-2">
-        <h1 className="text-3xl font-bold tracking-tight">Omnichannel AI Gateway</h1>
-        <p className="text-muted-foreground">
-          Real-time performance analytics, token cost governance, and multi-modal stream auditing.
-        </p>
+      <div className="flex items-start justify-between">
+        <div className="space-y-1">
+          <h1 className="text-3xl font-bold tracking-tight">Omnichannel AI Gateway</h1>
+          <p className="text-muted-foreground">
+            Performance analytics, token cost governance, and multi-modal stream auditing.
+          </p>
+        </div>
+        <div className="flex flex-col items-end gap-1 pt-1">
+          <button
+            onClick={handleRefresh}
+            disabled={isLoading}
+            className="flex items-center gap-2 px-4 py-2 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+          >
+            <svg
+              className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`}
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+            {isLoading ? 'Refreshing…' : 'Refresh'}
+          </button>
+          {lastRefreshed && !isLoading && (
+            <span className="text-xs text-muted-foreground">
+              Last updated {lastRefreshed.toLocaleTimeString()}
+            </span>
+          )}
+        </div>
       </div>
 
       {isLoading && (
