@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-quer
 import { ActivityChart } from '@/components/ActivityChart';
 import { CallLogTable } from '@/components/CallLogTable';
 import { KpiCards } from '@/components/KpiCards';
+import { InviteCodes } from '@/components/InviteCodes';
 import type { CallRecord } from '@/data/mockData';
 
 const queryClient = new QueryClient();
@@ -176,6 +177,11 @@ function Dashboard() {
           <div className="mt-8">
             <h3 className="text-xl font-bold tracking-tight mb-4">Global Interaction Logs</h3>
             <CallLogTable calls={interactions} />
+          </div>
+
+          <div className="mt-8">
+            <h3 className="text-xl font-bold tracking-tight mb-4">Demo Access</h3>
+            <InviteCodes />
           </div>
         </>
       )}
