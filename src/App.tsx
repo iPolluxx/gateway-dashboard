@@ -8,14 +8,17 @@ import type { CallRecord } from '@/data/mockData';
 
 const queryClient = new QueryClient();
 
+// Backend base URL — local backend by default, Cloud Run via VITE_API_BASE.
+const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8080';
+
 const fetchMetrics = async () => {
-  const res = await fetch('http://localhost:8080/api/metrics');
+  const res = await fetch(`${API_BASE}/api/metrics`);
   if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
   return res.json();
 };
 
 const fetchInteractions = async () => {
-  const res = await fetch('http://localhost:8080/api/interactions');
+  const res = await fetch(`${API_BASE}/api/interactions`);
   if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
   return res.json();
 };
